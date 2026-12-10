@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Register - Shop</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>Shop</h1>
+</header>
+
+<main class="narrow">
+  <div id="msg" role="status" hidden></div>
+
+  <section class="card">
+    <h2>Create an account</h2>
+    <form id="form">
+      <label>Name
+        <input id="name" required autocomplete="name">
+      </label>
+      <label>Email
+        <input id="email" type="email" required autocomplete="username">
+      </label>
+      <label>Password (6+ characters)
+        <input id="password" type="password" required autocomplete="new-password">
+      </label>
+      <label>Repeat the password
+        <input id="password2" type="password" required autocomplete="new-password">
+      </label>
+      <button class="primary" id="btn-register" type="submit">Register</button>
+    </form>
+    <p class="muted">Already have an account? <a href="login.html">Log in</a></p>
+  </section>
+</main>
+
+<script src="app.js"></script>
+<script>
+$('form').onsubmit = async (e) => {
+  e.preventDefault();
+  const password = $('password').value;
+  if (password.length < 6) return say('The password needs at least 6 characters.', false);
+  if (password !== $('password2').value) return say('The two passwords are not the same.', false);
+  $('btn-register').disabled = true;
+  const r = await api('POST', '/api/users/register', { name: $('name').value.trim(), email: $('email').value.trim(), password }, null);
+  if (!r.ok) {
+    $('btn-register').disabled = false;
+    return say('Register failed (' + errorText(r) + ')', false);
+  }
+  // After registering, the user logs in on the login page.
+  location.href = 'login.html?registered=1';
+};
+
+// Already logged in? Go straight to the shop.
+(async () => {
+  if (!token) return;
+  const r = await api('GET', '/api/users/me');
+  if (r.ok) location.replace('index.html');
+  else if (r.status === 401) saveToken(null);
+})();
+</script>
+</body>
+</html>

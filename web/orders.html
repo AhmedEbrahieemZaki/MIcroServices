@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Orders - Shop</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header id="top"></header>
+
+<main id="app" hidden>
+  <h2 class="page-title" id="title">My orders</h2>
+  <div id="msg" role="status" hidden></div>
+  <section id="list" style="display:grid;gap:16px"></section>
+  <div id="empty" class="card" hidden>
+    <p>You have no orders yet.</p>
+    <a class="btn primary" href="index.html">Start shopping</a>
+  </div>
+</main>
+
+<script src="app.js"></script>
+<script>
+function orderCard(o) {
+  const mine = Number(o.user_id) === Number(user.id);
+  return `
+  <article class="card order" data-id="${o.id}">
+    <div class="order-head">
+      <div>
+        <strong>Order #${o.id}</strong>${user.role === 'admin' ? ` <span class="muted">customer #${o.user_id}</span>` : ''}
+        <div class="muted">${esc(new Date(o.created_at).toLocaleString())}</div>
+      </div>
+      <span class="pill ${esc(o.status)}">${esc(o.status)}</span>
+    </div>
+    <ul class="order-items">
+      ${o.items.map((i) => `<li><span>${esc(i.name)} &times; ${i.quantity}</span><span>${money(i.price * i.quantity)}</span></li>`).join('')}
+    </ul>
+    <div class="order-foot">
+      <strong>Total ${money(o.total)}</strong>
+      ${o.status === 'created' && mine ? `<button data-cancel="${o.id}">Cancel order</button>` : ''}
+    </div>
+  </article>`;
+}
+
+async function load() {
+  const r = await call('GET', '/api/orders');
+  if (!r.ok) return say('Could not load your orders (' + friendly(r) + ')', false);
+  $('empty').hidden = r.data.length > 0;
+  $('list').innerHTML = r.data.map(orderCard).join('');
+}
+
+$('list').onclick = async (e) => {
+  const id = e.target.dataset.cancel;
+  if (!id) return;
+  if (!confirm(`Cancel order #${id}?`)) return;
+  const r = await call('POST', `/api/orders/${id}/cancel`);
+  say(r.ok ? `Order #${id} was cancelled.` : 'Could not cancel the order (' + friendly(r) + ')', r.ok);
+  await load();
+};
+
+(async () => {
+  await requireLogin(false, 'orders');
+  if (user.role === 'admin') $('title').textContent = 'All orders';
+  const id = new URLSearchParams(location.search).get('new');
+  if (id) say(`Thank you! Your order #${id} has been placed.`);
+  await load();
+})();
+</script>
+</body>
+</html>

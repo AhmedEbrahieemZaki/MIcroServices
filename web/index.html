@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Shop</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header id="top"></header>
+
+<main id="app" hidden>
+  <div id="msg" role="status" hidden></div>
+
+  <div class="toolbar">
+    <input id="search" type="search" placeholder="Search products" aria-label="Search products">
+    <select id="sort" aria-label="Sort products">
+      <option value="">Sort: featured</option>
+      <option value="price-asc">Price: low to high</option>
+      <option value="price-desc">Price: high to low</option>
+      <option value="name">Name: A to Z</option>
+    </select>
+  </div>
+
+  <section id="grid" class="grid"></section>
+  <p id="empty" class="muted" hidden>No products match your search.</p>
+</main>
+
+<script src="app.js"></script>
+<script>
+let products = [];
+
+function visibleProducts() {
+  const q = $('search').value.trim().toLowerCase();
+  let list = products.filter((p) => !q || (p.name + ' ' + (p.description || '')).toLowerCase().includes(q));
+  const sort = $('sort').value;
+  if (sort === 'price-asc') list = [...list].sort((a, b) => a.price - b.price);
+  if (sort === 'price-desc') list = [...list].sort((a, b) => b.price - a.price);
+  if (sort === 'name') list = [...list].sort((a, b) => a.name.localeCompare(b.name));
+  return list;
+}
+
+function draw() {
+  const inCart = Object.fromEntries(getCart().map((l) => [l.productId, l.quantity]));
+  const list = visibleProducts();
+  $('empty').hidden = list.length > 0;
+  $('grid').innerHTML = list.map((p) => {
+    const s = stockInfo(p);
+    const have = inCart[p.id] || 0;
+    const full = p.stock <= 0 || have >= Math.min(p.stock, 100);
+    return `
+    <article class="product" data-id="${p.id}">
+      ${thumb(p)}
+      <div class="body">
+        <h3>${esc(p.name)}</h3>
+        <p class="muted">${esc(p.description || '')}</p>
+        <div class="price">${money(p.price)}</div>
+        <div class="stock ${s.cls}">${s.text}</div>
+        <button class="primary" data-add="${p.id}" ${full ? 'disabled' : ''}>${p.stock <= 0 ? 'Out of stock' : have ? `Add another (${have} in cart)` : 'Add to cart'}</button>
+      </div>
+    </article>`;
+  }).join('');
+}
+
+function addToCart(id) {
+  const p = products.find((x) => x.id === id);
+  if (!p) return;
+  const cart = getCart();
+  const line = cart.find((l) => l.productId === id);
+  if ((line ? line.quantity : 0) >= Math.min(p.stock, 100)) return toast(`Only ${p.stock} of ${p.name} in stock`);
+  if (!line && cart.length >= 20) return toast('Your cart can hold up to 20 different products');
+  if (line) line.quantity += 1; else cart.push({ productId: id, quantity: 1 });
+  setCart(cart);
+  toast(`${p.name} added to your cart`);
+  draw();
+}
+
+$('grid').onclick = (e) => {
+  const id = e.target.dataset.add;
+  if (id) addToCart(Number(id));
+};
+$('search').oninput = draw;
+$('sort').onchange = draw;
+
+(async () => {
+  await requireLogin(false, 'shop');
+  const r = await call('GET', '/api/products');
+  if (r.ok) products = r.data;
+  else say('Could not load the products (' + friendly(r) + ')', false);
+  draw();
+})();
+</script>
+</body>
+</html>

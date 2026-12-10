@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Your cart - Shop</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header id="top"></header>
+
+<main id="app" hidden>
+  <h2 class="page-title">Your cart</h2>
+  <div id="msg" role="status" hidden></div>
+
+  <div id="cart-empty" class="card" hidden>
+    <p>Your cart is empty.</p>
+    <a class="btn primary" href="index.html">Continue shopping</a>
+  </div>
+
+  <div id="cart-box" class="cart-layout" hidden>
+    <section class="card" id="lines"></section>
+    <aside class="card">
+      <h2>Order summary</h2>
+      <div class="sum"><span>Items</span><strong id="sum-items">0</strong></div>
+      <div class="sum total"><span>Total</span><strong id="sum-total"></strong></div>
+      <button class="primary wide" id="btn-checkout">Place order</button>
+      <p style="margin-top:12px"><a href="index.html">Continue shopping</a></p>
+    </aside>
+  </div>
+</main>
+
+<script src="app.js"></script>
+<script>
+let products = [];
+
+// Match the cart with the current products: drop products that are gone and never ask for
+// more than the stock. Returns the lines to show and a list of things to tell the customer.
+function syncCart() {
+  const notes = [];
+  const lines = [];
+  for (const l of getCart()) {
+    const p = products.find((x) => x.id === l.productId);
+    if (!p) { notes.push('A product in your cart is no longer sold, so it was removed.'); continue; }
+    const max = Math.min(p.stock, 100);
+    let quantity = l.quantity;
+    if (max > 0 && quantity > max) { quantity = max; notes.push(`Only ${p.stock} of ${p.name} left, so the quantity was changed.`); }
+    lines.push({ productId: l.productId, quantity, p, max });
+  }
+  setCart(lines.map(({ productId, quantity }) => ({ productId, quantity })));
+  return { lines, notes };
+}
+
+function render(notes = []) {
+  const { lines, notes: more } = syncCart();
+  const all = [...notes, ...more];
+  if (all.length) say(all.join(' '), false);
+  $('cart-empty').hidden = lines.length > 0;
+  $('cart-box').hidden = lines.length === 0;
+  $('lines').innerHTML = lines.map(({ quantity, p, max }) => `
+    <div class="line" data-id="${p.id}">
+      ${thumb(p, 'small')}
+      <div>
+        <strong>${esc(p.name)}</strong>
+        <div class="muted">${money(p.price)} each</div>
+        ${p.stock <= 0 ? '<div class="warn">Out of stock. Remove it to place your order.</div>' : ''}
+      </div>
+      <div class="line-right">
+        <div class="stepper">
+          <button data-dec="${p.id}" aria-label="One less">&minus;</button>
+          <span>${quantity}</span>
+          <button data-inc="${p.id}" aria-label="One more" ${quantity >= max ? 'disabled' : ''}>+</button>
+        </div>
+        <strong>${money(p.price * quantity)}</strong>
+        <button class="link" data-remove="${p.id}">Remove</button>
+      </div>
+    </div>`).join('');
+  const count = lines.reduce((n, l) => n + l.quantity, 0);
+  const total = lines.reduce((sum, l) => sum + l.p.price * l.quantity, 0);
+  $('sum-items').textContent = count;
+  $('sum-total').textContent = money(total);
+  $('btn-checkout').disabled = lines.length === 0 || lines.some((l) => l.p.stock <= 0);
+}
+
+function changeQuantity(id, delta) {
+  const cart = getCart();
+  const line = cart.find((l) => l.productId === id);
+  if (!line) return;
+  line.quantity += delta;
+  setCart(cart.filter((l) => l.quantity > 0));
+  render();
+}
+
+$('lines').onclick = (e) => {
+  const t = e.target;
+  if (t.dataset.inc) changeQuantity(Number(t.dataset.inc), 1);
+  else if (t.dataset.dec) changeQuantity(Number(t.dataset.dec), -1);
+  else if (t.dataset.remove) { setCart(getCart().filter((l) => l.productId !== Number(t.dataset.remove))); render(); }
+};
+
+$('btn-checkout').onclick = async () => {
+  $('btn-checkout').disabled = true;
+  const items = getCart().map(({ productId, quantity }) => ({ productId, quantity }));
+  const r = await call('POST', '/api/orders', { items });
+  if (!r.ok) {
+    const problem = 'Your order was not placed: ' + friendly(r);
+    await loadProducts();
+    render([problem]);
+    return;
+  }
+  setCart([]);
+  location.href = 'orders.html?new=' + r.data.id;
+};
+
+async function loadProducts() {
+  const r = await call('GET', '/api/products');
+  if (r.ok) products = r.data;
+}
+
+(async () => {
+  await requireLogin(false, 'cart');
+  await loadProducts();
+  render();
+})();
+</script>
+</body>
+</html>

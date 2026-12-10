@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Log in - Shop</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>Shop</h1>
+</header>
+
+<main class="narrow">
+  <div id="msg" role="status" hidden></div>
+
+  <section class="card">
+    <h2>Log in</h2>
+    <form id="form">
+      <label>Email
+        <input id="email" type="email" required autocomplete="username">
+      </label>
+      <label>Password
+        <input id="password" type="password" required autocomplete="current-password">
+      </label>
+      <button class="primary" id="btn-login" type="submit">Log in</button>
+    </form>
+    <p class="muted">No account yet? <a href="register.html">Register</a></p>
+    <p class="muted"><button class="link" id="btn-admin" type="button">Fill demo admin</button></p>
+  </section>
+</main>
+
+<script src="app.js"></script>
+<script>
+const params = new URLSearchParams(location.search);
+if (params.has('registered')) say('Account created. Please log in.');
+else if (params.has('loggedout')) say('You are logged out.');
+else if (params.has('expired')) say('Your session ended. Please log in again.', false);
+
+$('btn-admin').onclick = () => {
+  $('email').value = 'admin@shop.local';
+  $('password').value = 'admin123';
+};
+
+$('form').onsubmit = async (e) => {
+  e.preventDefault();
+  $('btn-login').disabled = true;
+  const r = await api('POST', '/api/users/login', { email: $('email').value.trim(), password: $('password').value }, null);
+  if (!r.ok) {
+    $('btn-login').disabled = false;
+    return say('Login failed (' + errorText(r) + ')', false);
+  }
+  saveToken(r.data.token);
+  location.href = 'index.html';
+};
+
+// Already logged in? Go straight to the shop.
+(async () => {
+  if (!token) return;
+  const r = await api('GET', '/api/users/me');
+  if (r.ok) location.replace('index.html');
+  else if (r.status === 401) saveToken(null);
+})();
+</script>
+</body>
+</html>

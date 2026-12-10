@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Developer tools - Shop</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header id="top"></header>
+
+<main id="app" hidden>
+  <h2 class="page-title">Developer tools</h2>
+  <p class="muted">For testing only. Customers do not see this page, and the shop does not link to it except from the Admin page.</p>
+  <div id="msg" role="status" hidden></div>
+
+  <section class="card">
+    <h2>JWT checker</h2>
+    <p class="muted">Your token and what is inside it. Anyone can read these fields, but only the server can sign them.</p>
+    <pre id="token-box">(no token)</pre>
+    <pre id="token-decoded"></pre>
+    <p id="expiry" class="muted"></p>
+    <div class="row">
+      <button class="primary" id="btn-jwt">Run JWT checks</button>
+      <button id="btn-rate">Rate limit test (130 requests)</button>
+    </div>
+    <p class="muted">The JWT checks send changed and fake tokens to <code>/api/orders</code> and finish by logging you out. The rate limit test uses up your 100 requests per minute, so wait a minute before using the shop again. Requests you made during the last minute count too, so the first number can be a little lower than 100.</p>
+    <div class="scroll"><table id="results" hidden>
+      <thead><tr><th>Check</th><th>Expected</th><th>Got</th><th>Result</th></tr></thead>
+      <tbody id="results-body"></tbody>
+    </table></div>
+    <p id="again" hidden><a href="login.html">Log in again</a></p>
+  </section>
+</main>
+
+<script src="app.js"></script>
+<script>
+function fromB64url(part) {
+  const s = part.replace(/-/g, '+').replace(/_/g, '/');
+  const bin = atob(s + '='.repeat((4 - (s.length % 4)) % 4));
+  return JSON.parse(new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0))));
+}
+const toB64url = (obj) => btoa(JSON.stringify(obj)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+function decodeToken(t) {
+  try {
+    const [h, p] = t.split('.');
+    return { header: fromB64url(h), payload: fromB64url(p) };
+  } catch (e) {
+    return null;
+  }
+}
+
+function showToken() {
+  $('token-box').textContent = token || '(no token)';
+  const decoded = token && decodeToken(token);
+  $('token-decoded').textContent = decoded ? JSON.stringify(decoded, null, 2) : '';
+  updateExpiry();
+}
+
+function updateExpiry() {
+  const decoded = token && decodeToken(token);
+  if (!decoded || !decoded.payload.exp) { $('expiry').textContent = ''; return; }
+  const left = decoded.payload.exp - Math.floor(Date.now() / 1000);
+  $('expiry').textContent = left > 0
+    ? `Token expires in ${Math.floor(left / 60)} min ${left % 60} s`
+    : 'Token has expired. The server will answer 401. Log in again.';
+}
+setInterval(updateExpiry, 1000);
+
+function showResults(rows) {
+  $('results').hidden = false;
+  $('results-body').innerHTML = rows.map((r) => `
+    <tr><td>${esc(r.label)}</td><td>${esc(r.expected)}</td><td>${esc(r.got)}</td>
+    <td class="${r.pass ? 'pass' : 'fail'}">${r.pass ? 'PASS' : 'FAIL'}</td></tr>`).join('');
+}
+
+$('btn-jwt').onclick = async () => {
+  if (!token) return say('Log in first, then run the checks.', false);
+  const original = token;
+  const decoded = decodeToken(original);
+  const [h, p, sig] = original.split('.');
+  const url = '/api/orders';
+  const rows = [];
+  const add = (label, expected, got) => rows.push({ label, expected, got, pass: expected === got });
+
+  const first = await api('GET', url, undefined, original);
+  if (first.status === 429) return say('The rate limit is used up right now (nginx answered 429). Wait a minute, then run the JWT checks again. You were not logged out.', false);
+  add('Real token', 200, first.status);
+  add('No token at all', 401, (await api('GET', url, undefined, null)).status);
+  add('Random text as token', 401, (await api('GET', url, undefined, 'not.a.token')).status);
+  // Change the role to the other one (an admin token becomes "user", a user token becomes "admin"),
+  // so the payload is always different from the real one while the old signature stays.
+  const flipped = decoded.payload.role === 'admin' ? 'user' : 'admin';
+  add(`Payload changed to role=${flipped}, old signature kept`, 401,
+    (await api('GET', url, undefined, `${h}.${toB64url({ ...decoded.payload, role: flipped })}.${sig}`)).status);
+  add('Signature removed (alg none)', 401,
+    (await api('GET', url, undefined, `${toB64url({ alg: 'none', typ: 'JWT' })}.${p}.`)).status);
+  add('Last character of the signature changed', 401,
+    (await api('GET', url, undefined, `${h}.${p}.${sig.slice(0, -1)}${sig.endsWith('A') ? 'B' : 'A'}`)).status);
+  showResults(rows);
+
+  // Last: log out, then try the same token again.
+  await api('POST', '/api/users/logout', undefined, original);
+  add('Same real token after logout', 401, (await api('GET', url, undefined, original)).status);
+  showResults(rows);
+
+  saveToken(null);
+  showToken();
+  $('again').hidden = false;
+  const failed = rows.filter((r) => !r.pass).length;
+  const hitLimit = rows.some((r) => r.got === 429);
+  say(failed ? `${failed} JWT check(s) failed.${hitLimit ? ' Some calls were answered 429 (rate limit). Wait a minute and run the checks again.' : ''}` : `All ${rows.length} JWT checks passed. You were logged out by the last check.`, !failed);
+};
+
+$('btn-rate').onclick = async () => {
+  const counts = {};
+  const total = 130;
+  for (let sent = 0; sent < total; sent += 10) {
+    const batch = await Promise.all(Array.from({ length: Math.min(10, total - sent) }, () => api('GET', '/api/products', undefined, null)));
+    for (const r of batch) counts[r.status] = (counts[r.status] || 0) + 1;
+  }
+  const limited = counts[429] || 0;
+  showResults([
+    { label: `${total} quick requests: answered 200`, expected: 'about 100 or fewer', got: counts[200] || 0, pass: (counts[200] || 0) >= 1 && (counts[200] || 0) <= 115 },
+    { label: `${total} quick requests: answered 429 (too many)`, expected: 'the rest', got: limited, pass: limited > 0 },
+  ]);
+  say(limited ? 'The rate limit works: nginx started answering 429.' : 'No 429 received. The limit did not trigger.', limited > 0);
+};
+
+(async () => {
+  await requireLogin(true, 'admin');
+  showToken();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Admin - Shop</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header id="top"></header>
+
+<main id="app" hidden>
+  <h2 class="page-title">Admin</h2>
+  <div id="msg" role="status" hidden></div>
+
+  <section class="card">
+    <h2>Add a product</h2>
+    <form id="add-form" class="row">
+      <input id="p-name" placeholder="Name" aria-label="Name" required>
+      <input id="p-desc" placeholder="Description" aria-label="Description">
+      <input id="p-price" type="number" min="0" step="0.01" placeholder="Price" aria-label="Price" required style="width:110px">
+      <input id="p-stock" type="number" min="0" step="1" placeholder="Stock" aria-label="Stock" required style="width:100px">
+      <button class="primary" type="submit">Add product</button>
+    </form>
+  </section>
+
+  <section class="card">
+    <h2>Products</h2>
+    <p class="muted">Change a name, description, price or stock and press Save.</p>
+    <div class="scroll">
+      <table>
+        <thead><tr><th>#</th><th>Name</th><th>Description</th><th>Price</th><th>Stock</th><th></th></tr></thead>
+        <tbody id="products-body"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Customers</h2>
+    <div class="scroll">
+      <table>
+        <thead><tr><th>#</th><th>Name</th><th>Email</th><th>Role</th></tr></thead>
+        <tbody id="users-body"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <p class="muted">Orders of all customers are on the <a href="orders.html">All orders</a> page. Developer tools: <a href="tools.html">JWT checker and rate limit test</a>.</p>
+</main>
+
+<script src="app.js"></script>
+<script>
+function productRow(p) {
+  return `
+  <tr data-id="${p.id}">
+    <td>${p.id}</td>
+    <td><input data-f="name" value="${esc(p.name)}" aria-label="Name of product ${p.id}"></td>
+    <td><input data-f="description" value="${esc(p.description || '')}" aria-label="Description of product ${p.id}"></td>
+    <td><input data-f="price" type="number" min="0" step="0.01" value="${p.price}" aria-label="Price of product ${p.id}"></td>
+    <td><input data-f="stock" type="number" min="0" step="1" value="${p.stock}" aria-label="Stock of product ${p.id}"></td>
+    <td style="white-space:nowrap"><button data-save="${p.id}">Save</button> <button class="danger" data-delete="${p.id}">Delete</button></td>
+  </tr>`;
+}
+
+async function loadProducts() {
+  const r = await call('GET', '/api/products');
+  if (!r.ok) return say('Could not load products (' + friendly(r) + ')', false);
+  $('products-body').innerHTML = r.data.map(productRow).join('');
+}
+
+async function loadUsers() {
+  const r = await call('GET', '/api/users');
+  if (!r.ok) return say('Could not load customers (' + friendly(r) + ')', false);
+  $('users-body').innerHTML = r.data.map((u) => `<tr><td>${u.id}</td><td>${esc(u.name)}</td><td>${esc(u.email)}</td><td><span class="pill">${esc(u.role)}</span></td></tr>`).join('');
+}
+
+$('add-form').onsubmit = async (e) => {
+  e.preventDefault();
+  const body = { name: $('p-name').value, description: $('p-desc').value, price: Number($('p-price').value), stock: Number($('p-stock').value) };
+  const r = await call('POST', '/api/products', body);
+  if (!r.ok) return say('Could not add the product (' + friendly(r) + ')', false);
+  say(`Product "${r.data.name}" added.`);
+  $('add-form').reset();
+  await loadProducts();
+};
+
+$('products-body').onclick = async (e) => {
+  const tr = e.target.closest('tr');
+  if (!tr) return;
+  const id = tr.dataset.id;
+  const val = (f) => tr.querySelector(`[data-f="${f}"]`).value;
+  if (e.target.dataset.save) {
+    const body = { name: val('name'), description: val('description'), price: Number(val('price')), stock: Number(val('stock')) };
+    const r = await call('PATCH', '/api/products/' + id, body);
+    say(r.ok ? `Product "${r.data.name}" saved.` : 'Could not save (' + friendly(r) + ')', r.ok);
+    await loadProducts();
+  } else if (e.target.dataset.delete) {
+    if (!confirm(`Delete "${val('name')}"? Customers will no longer see it.`)) return;
+    const r = await call('DELETE', '/api/products/' + id);
+    say(r.ok ? 'Product deleted.' : 'Could not delete (' + friendly(r) + ')', r.ok);
+    await loadProducts();
+  }
+};
+
+(async () => {
+  await requireLogin(true, 'admin');
+  await Promise.all([loadProducts(), loadUsers()]);
+})();
+</script>
+</body>
+</html>
