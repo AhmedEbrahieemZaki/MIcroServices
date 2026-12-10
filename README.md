@@ -1,6 +1,6 @@
 # Microservices Shop
 
-[![CI](https://github.com/AhmedEbrahieemZaki/microservices/actions/workflows/ci.yml/badge.svg)](https://github.com/AhmedEbrahieemZaki/microservices/actions/workflows/ci.yml)
+[![CI](https://github.com/AhmedEbrahieemZaki/MIcroServices/actions/workflows/ci.yml/badge.svg)](https://github.com/AhmedEbrahieemZaki/MIcroServices/actions/workflows/ci.yml)
 ![Node.js](https://img.shields.io/badge/Node.js-22-339933?logo=nodedotjs&logoColor=white)
 ![Express](https://img.shields.io/badge/Express-5-000000?logo=express&logoColor=white)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&logoColor=white)
@@ -51,8 +51,8 @@ More detail (request flow, order flow, Redis keys, design decisions) is in [docs
 You need Docker with Docker Compose v2 (`docker compose version` must work).
 
 ```bash
-git clone https://github.com/AhmedEbrahieemZaki/microservices.git
-cd microservices
+git clone https://github.com/AhmedEbrahieemZaki/MIcroServices.git
+cd MIcroServices
 cp .env.example .env        # then open .env and change the secrets
 docker compose up -d --build --wait
 ```
