@@ -1,0 +1,19 @@
+# Secrets: never upload .env (copy .env.example to .env and edit that copy)
+.env
+.env.*
+!.env.example
+
+# Installed packages and logs
+node_modules/
+npm-debug.log*
+*.log
+
+# Helper files used while building the project
+patch.py
+fix-rate.py
+*.bak
+
+# Editor and system files
+.vscode/
+.idea/
+.DS_Store

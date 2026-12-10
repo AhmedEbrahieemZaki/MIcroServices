@@ -1,0 +1,4 @@
+# Always use Unix line endings, so the shell scripts also work when cloned on Windows
+* text=auto eol=lf
+*.sh text eol=lf
+*.png binary
