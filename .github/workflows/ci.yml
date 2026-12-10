@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Build the stack and run the API tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Start the shop (Postgres, Redis, three services, nginx)
+        run: docker compose up -d --build --wait
+
+      - name: Quick API test (test.sh)
+        run: bash test.sh
+
+      # test.sh and api-cases.sh share the nginx rate limit (100 requests per minute),
+      # so let the counter refill before the second script.
+      - name: Wait for the rate limit to refill
+        run: sleep 65
+
+      - name: Every API case, with the Redis checks (api-cases.sh)
+        run: bash api-cases.sh --redis
+
+      - name: Show the container logs if something failed
+        if: failure()
+        run: docker compose logs --no-color --tail=200
+
+      - name: Stop the shop
+        if: always()
+        run: docker compose down -v
